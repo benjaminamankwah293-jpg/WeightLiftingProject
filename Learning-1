@@ -1,0 +1,149 @@
+---
+title: "Practical Machine Learning - Coursera"
+author: "Truong Thuan Kiet"
+date: "15 Sep 2025"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# Practical Machine Learning Project
+
+## Background
+
+Using devices such as Jawbone Up, Nike FuelBand, and Fitbit it is now possible to collect a large amount of data about personal activity relatively inexpensively. These type of devices are part of the quantified self movement ??? a group of enthusiasts who take measurements about themselves regularly to improve their health, to find patterns in their behavior, or because they are tech geeks. One thing that people regularly do is quantify how much of a particular activity they do, but they rarely quantify how well they do it. In this project, your goal will be to use data from accelerometers on the belt, forearm, arm, and dumbell of 6 participants. They were asked to perform barbell lifts correctly and incorrectly in 5 different ways. More information is available from the website here: <http://groupware.les.inf.puc-rio.br/har> (see the section on the Weight Lifting Exercise Dataset).
+
+## Data
+
+The training data for this project are available here:
+
+<https://d396qusza40orc.cloudfront.net/predmachlearn/pml-training.csv>
+
+The test data are available here:
+
+<https://d396qusza40orc.cloudfront.net/predmachlearn/pml-testing.csv>
+
+# Analysis
+
+Loading data:
+
+```{r load data, warning=FALSE, message=FALSE, echo=TRUE}
+
+library(lattice)
+library(caret)
+library(corrplot)
+library(randomForest)
+library(rattle)
+library(RColorBrewer)
+library(ggplot2)
+library(rpart)
+library(rpart.plot)
+set.seed(666)
+
+trainingdata <- "http://d396qusza40orc.cloudfront.net/predmachlearn/pml-training.csv"
+testingdata <- "http://d396qusza40orc.cloudfront.net/predmachlearn/pml-testing.csv"
+
+
+trainingdataset <- read.csv(url(trainingdata), na.strings = c("NA",""))
+testingdataset  <- read.csv(url(testingdata), na.strings = c("NA",""))
+```
+
+# Dataset Partitioning
+
+```{r}
+TrainingPart <- createDataPartition(trainingdataset$classe, p=0.75, list=FALSE)
+trainingdata <- trainingdataset[TrainingPart, ]
+testingdata <- trainingdataset[-TrainingPart, ]
+dim(trainingdata)
+```
+
+Filtering to the 95% threshold and removing null
+
+```{r}
+NearZeroVariables <- nearZeroVar(trainingdata)
+trainingdata <- trainingdata[, -NearZeroVariables]
+testingdata <- testingdata[, -NearZeroVariables]
+
+Nulls <- sapply(trainingdata, function(x) mean(is.na(x))) > 0.95
+trainingdata <- trainingdata[, Nulls == FALSE]
+testingdata <- testingdata[, Nulls == FALSE]
+
+# Remove Id Variables
+trainingdata <- trainingdata[, -(1:5)]
+testingdata <- testingdata[, -(1:5)]
+
+dim(trainingdata)
+```
+
+# Model Analysis
+
+## Correlation Analysis
+
+```{r}
+correlationmatrix <- cor(trainingdata[, -54])
+
+# Convert correlation matrix to tidy format
+correlationmatrix_tidy <- as.data.frame(as.table(correlationmatrix))
+colnames(correlationmatrix_tidy) <- c("Variable1", "Variable2", "Correlation")
+
+# Plot heatmap using ggplot2
+ggplot(correlationmatrix_tidy, aes(x = Variable1, y = Variable2, fill = Correlation)) +
+  geom_tile() +
+  scale_fill_gradient2(low = "blue", high = "red", mid = "white", 
+                       midpoint = 0, limit = c(-1,1), space = "Lab", 
+                       name="Correlation") +
+  theme_minimal() +
+  theme(axis.title.x = element_blank(), 
+        axis.title.y = element_blank(),  
+        axis.text.x = element_text(angle = 90, vjust = 1, size = 6),  
+        axis.text.y = element_text(size = 6)) +  
+  coord_fixed()
+```
+
+# Random Forest
+
+```{r}
+set.seed(666)
+controlrandomforest <- trainControl(method = "repeatedcv", number = 3)
+fitrandomforest <- train(classe ~ ., data = trainingdata,
+                         method = "rf",
+                         trControl = controlrandomforest,
+                         ntree = 100,
+                         verbose = FALSE)
+
+fitrandomforest$finalModel
+```
+
+```{r}
+predict_RF <- predict(fitrandomforest, newdata = testingdata)
+confusionmatrixrf <- confusionMatrix(predict_RF, factor(testingdata$classe))
+confusionmatrixrf
+```
+
+# Decision Tree
+
+```{r}
+set.seed(666)
+fit_decision_tree <- rpart(classe ~ ., data = trainingdata, method="class")
+
+rpart.plot(fit_decision_tree, box.palette = "RdYlGn", shadow.col = "gray")
+```
+
+```{r}
+predict_decision_tree <- predict(fit_decision_tree, newdata = testingdata, type="class")
+conf_matrix_decision_tree <- confusionMatrix(predict_decision_tree, factor(testingdata$classe))
+conf_matrix_decision_tree
+```
+
+## **Model Accuracy**
+
+In this report, the Random Forest model demonstrates the highest accuracy, achieving a remarkable value of 99.84%. We can present the model’s predictions confidently based on this performance.
+
+```{R}
+predictionmodel <- as.data.frame(predict(fitrandomforest, newdata = testingdataset))
+predictionmodel
+```
